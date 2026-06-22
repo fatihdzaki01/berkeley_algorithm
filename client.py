@@ -96,12 +96,15 @@ while True:
     try:
         data = conn.recv(1024).decode()
 
-        if data == "TIME_REQUEST":
-            real_time = time.time()
-            conn.send(str(real_time).encode())
+        if data.startswith("SERVER_TIME"):
+            server_time = float(data.split()[1])
+            local_time = time.time()
+            offset = local_time - server_time
+            conn.send(f"{local_time} {offset}".encode())
 
-            print(f"Request waktu dari      : {addr}")
-            print(f"Waktu asli dikirim      : {real_time}")
+            print(f"Server time diterima    : {addr} -> {server_time}")
+            print(f"Waktu lokal client      : {local_time}")
+            print(f"Offset dikirim          : {offset} detik")
             print()
 
         elif data.startswith("ADJUST"):
@@ -109,21 +112,16 @@ while True:
 
             try:
                 adjust_system_time(adjustment)
-
-                response = f"Adjustment diterima dan jam sistem diubah: {adjustment}"
-                conn.send(response.encode())
-
                 print(f"Adjustment diterima     : {adjustment} detik")
                 print("Jam sistem berhasil diubah")
-                print()
-
             except Exception as e:
-                response = f"Gagal mengubah jam sistem: {e}"
-                conn.send(response.encode())
-
                 print(f"Adjustment diterima     : {adjustment} detik")
                 print(f"Gagal mengubah jam      : {e}")
-                print()
+
+            new_time = time.time()
+            conn.send(str(new_time).encode())
+            print(f"Waktu sesudah dikirim   : {new_time}")
+            print()
 
     except Exception as e:
         print(f"Error client            : {e}")

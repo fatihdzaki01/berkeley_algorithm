@@ -12,6 +12,7 @@ clients = [
     "100.78.200.58",
     "100.85.127.99",
     "100.91.167.58",
+    "100.84.207.13"
 ]
 
 PORT = 5000
@@ -81,15 +82,17 @@ def adjust_system_time(adjustment):
         raise RuntimeError("Perubahan jam otomatis hanya disiapkan untuk Windows")
 
 
-def request_time(client_ip):
+def request_offset(client_ip, server_time):
     client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     client_socket.settimeout(5)
 
     try:
         client_socket.connect((client_ip, PORT))
-        client_socket.send("TIME_REQUEST".encode())
-        client_time = float(client_socket.recv(1024).decode())
-        return client_time
+        client_socket.send(f"SERVER_TIME {server_time}".encode())
+        data = client_socket.recv(1024).decode().split()
+        local_time = float(data[0])
+        offset = float(data[1])
+        return local_time, offset
     finally:
         client_socket.close()
 
@@ -101,8 +104,8 @@ def send_adjustment(client_ip, adjustment):
     try:
         client_socket.connect((client_ip, PORT))
         client_socket.send(f"ADJUST {adjustment}".encode())
-        response = client_socket.recv(1024).decode()
-        return response
+        post_time = float(client_socket.recv(1024).decode())
+        return post_time
     finally:
         client_socket.close()
 
@@ -122,17 +125,18 @@ print("IP server       : 100.87.168.12")
 print(f"Waktu server    : {server_time}")
 print()
 
-time_differences = {}
+pre_times = {}
+offsets = {}
 
 for client in clients:
     try:
-        client_time = request_time(client)
-        difference = client_time - server_time
-        time_differences[client] = difference
+        local_time, offset = request_offset(client, server_time)
+        pre_times[client] = local_time
+        offsets[client] = offset
 
         print(f"Client          : {client}")
-        print(f"Waktu client    : {client_time}")
-        print(f"Selisih waktu   : {difference} detik")
+        print(f"Waktu sebelum   : {local_time}")
+        print(f"Offset          : {offset} detik")
         print()
 
     except Exception as e:
@@ -140,28 +144,31 @@ for client in clients:
         print(f"Error           : {e}")
         print()
 
-if len(time_differences) == 0:
+if len(offsets) == 0:
     print("Tidak ada client yang berhasil dihubungi.")
     raise SystemExit
 
-total_difference = sum(time_differences.values())
-average_difference = total_difference / (len(time_differences) + 1)
+total_offset = sum(offsets.values())
+average_offset = total_offset / (len(offsets) + 1)
 
 print("=== HASIL PERHITUNGAN BERKELEY ===")
-print(f"Jumlah client aktif     : {len(time_differences)}")
-print(f"Rata-rata offset        : {average_difference} detik")
+print(f"Jumlah client aktif     : {len(offsets)}")
+print(f"Rata-rata offset        : {average_offset} detik")
 print()
 
 print("=== PENGIRIMAN ADJUSTMENT KE CLIENT ===")
 
-for client, difference in time_differences.items():
+post_times = {}
+
+for client, offset in offsets.items():
     try:
-        adjustment = average_difference - difference
-        response = send_adjustment(client, adjustment)
+        adjustment = average_offset - offset
+        post_time = send_adjustment(client, adjustment)
+        post_times[client] = post_time
 
         print(f"Client          : {client}")
         print(f"Adjustment      : {adjustment} detik")
-        print(f"Response        : {response}")
+        print(f"Waktu sesudah   : {post_time}")
         print()
 
     except Exception as e:
@@ -172,11 +179,24 @@ for client, difference in time_differences.items():
 print("=== ADJUSTMENT SERVER ===")
 
 try:
-    adjust_system_time(average_difference)
-    print(f"Jam server diubah sebesar: {average_difference} detik")
+    adjust_system_time(average_offset)
+    print(f"Jam server diubah sebesar: {average_offset} detik")
 except Exception as e:
     print("Gagal mengubah jam server")
     print(f"Error: {e}")
 
+server_post_time = time.time()
+
+print()
+print("=" * 90)
+print(f"| {'Node':<15} | {'Waktu Sebelum':<20} | {'Offset':<10} | {'Waktu Sesudah':<20} | {'Selisih Akhir':<15} |")
+print("=" * 90)
+print(f"| {'Server':<15} | {server_time:<20.6f} | {0:<10.6f} | {server_post_time:<20.6f} | {0:<15.6f} |")
+
+for client in offsets:
+    selisih = post_times.get(client, 0) - server_post_time
+    print(f"| {client:<15} | {pre_times[client]:<20.6f} | {offsets[client]:<10.6f} | {post_times.get(client, 0):<20.6f} | {selisih:<15.6f} |")
+
+print("=" * 90)
 print()
 print("Sinkronisasi selesai.")
